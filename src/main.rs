@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod patch;
+mod preroll;
+mod subtitles;
 mod ui;
 
 use std::{env, path::Path, process::ExitCode};

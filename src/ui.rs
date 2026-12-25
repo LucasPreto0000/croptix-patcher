@@ -163,7 +163,7 @@ impl Render for Patcher {
                     .on_click(cx.listener(Self::browse)))))
             .child(actions)
             .child(div().text_sm().text_color(rgb(0xb7c2d3)).child(
-                "Inclui PiP com legendas, próximo episódio, ajustes de avanço e CC automático em dublagens. A aplicação não cria backups."
+                "Inclui PiP, próximo episódio, ajustes de avanço e sincronização de legendas após vídeos promocionais. A aplicação não cria backups."
             ))
             .child(div().flex().flex_col().flex_1().min_h(px(150.0)).gap_2()
                 .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("Relatório"))

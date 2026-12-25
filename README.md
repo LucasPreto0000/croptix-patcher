@@ -8,9 +8,11 @@ Aplicativo Windows x64 em Rust com interface [GPUI](https://gpui.rs/) para aplic
 2. Clique em **Aplicar patch** e confira o relatório.
 3. Recarregue a extensão e atualize a página da Crunchyroll.
 
-O patch inclui PiP com legendas em navegadores compatíveis, botão de próximo episódio, avanço por teclado sem espera, ajustes de foco e controles, e desativação do [CC] selecionado automaticamente em áudio dublado. A seleção manual de [CC] continua disponível.
+O patch inclui PiP com legendas em navegadores compatíveis, botão de próximo episódio, avanço por teclado sem espera e ajustes de foco e controles. Ao reaplicar o patch em uma extensão que recebeu a versão anterior, o [CC] volta a seguir a seleção do player.
 
 O aplicativo embute o conteúdo de `assets/runtime.js` no arquivo da extensão. O navegador executa esse conteúdo ao carregar o player. A seleção de qualidade do Katamari é preservada.
+
+O patch remove o controle “Block Pre-Roll Ads” e deixa a Crunchyroll decidir a reprodução das promos. Preserva a sincronização de legendas do CrOptix baseada em `contentStart`. Em versões anteriores compatíveis, aplica o ajuste de tempo do patcher.
 
 A aplicação não cria backups. Em caso de falha durante a gravação, o motor tenta restaurar os arquivos que já substituiu usando os dados que manteve em memória. **Restaurar backup antigo** lê snapshots preexistentes em `.croptix-rust-backups` e restaura somente os que correspondem aos arquivos atuais.
 

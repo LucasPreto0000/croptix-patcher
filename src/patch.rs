@@ -8,7 +8,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 const NAMES: [&str; 2] = ["katamari.js", "manifest.json"];
-const START: &str = "'croptix-rust-fixes:v3';\n";
+const START: &str = "'croptix-rust-fixes:v4';\n";
 const END: &str = "'croptix-rust-fixes:end';\n";
 fn payload() -> String {
     format!("{START}{}{END}", include_str!("../assets/runtime.js"))
@@ -166,15 +166,24 @@ fn base_source(main: &str, prefix: &str) -> Result<String, String> {
     if main.starts_with(&previous) {
         return Ok(main[previous.len()..].into());
     }
-    if let Some(end) = main
-        .find(END)
-        .filter(|_| main.starts_with("'croptix-rust-fixes:v2';\n"))
-    {
-        let (old, source) = main.split_at(end + END.len());
-        if hash(old.as_bytes())
-            == "95a528efcf5cec2295d77f4d54dba4732e6e102469659ae72df78cbc7b2e92a8"
-        {
-            return Ok(source.into());
+    for (marker, expected_hash) in [
+        (
+            "'croptix-rust-fixes:v2';\n",
+            "95a528efcf5cec2295d77f4d54dba4732e6e102469659ae72df78cbc7b2e92a8",
+        ),
+        (
+            "'croptix-rust-fixes:v3';\n",
+            "c200ee4aff3613a4bbc7073f024c47fc4230d19f8931ffa288acd5240bc3f5fc",
+        ),
+    ] {
+        if main.starts_with(marker) {
+            if let Some(end) = main.find(END) {
+                let (old, source) = main.split_at(end + END.len());
+                if hash(old.as_bytes()) == expected_hash {
+                    return Ok(source.into());
+                }
+            }
+            break;
         }
     }
     if main.starts_with("'croptix-rust-fixes:") {
@@ -247,6 +256,8 @@ pub fn apply_logged(folder: &Path, log: &mut dyn FnMut(String)) -> Result<bool, 
     log("[OK] katamari.js e manifest.json validados.".into());
     let prefix = payload();
     let base = base_source(main, &prefix)?;
+    let (base, preroll_status) = crate::preroll::apply(base)?;
+    let (base, subtitle_status) = crate::subtitles::apply(base);
     let mut changed = false;
     for s in manifest["content_scripts"].as_array_mut().unwrap() {
         if let Some(a) = s.get_mut("js").and_then(Value::as_array_mut) {
@@ -281,11 +292,12 @@ pub fn apply_logged(folder: &Path, log: &mut dyn FnMut(String)) -> Result<bool, 
             "Próximo episódio",
             "Avanço sem espera",
             "Controles discretos",
-            "CC automático desativado em áudio dublado",
         ] {
             log(format!("[JÁ APLICADO] {fix}"));
         }
         log("[OK] Nenhum arquivo alterado. Nenhum novo backup criado.".into());
+        log(preroll_status.into());
+        log(subtitle_status.into());
         return Ok(false);
     }
     let _lock = Lock::acquire(&root)?;
@@ -295,6 +307,8 @@ pub fn apply_logged(folder: &Path, log: &mut dyn FnMut(String)) -> Result<bool, 
         }
     }
     transaction(&root, &before, &after)?;
+    log(preroll_status.into());
+    log(subtitle_status.into());
     for i in 0..2 {
         log(format!(
             "[{}] {}",
@@ -311,7 +325,6 @@ pub fn apply_logged(folder: &Path, log: &mut dyn FnMut(String)) -> Result<bool, 
         "Próximo episódio",
         "Avanço sem espera",
         "Controles discretos",
-        "CC automático desativado em áudio dublado",
     ] {
         log(format!(
             "[{}] {fix}",
@@ -410,7 +423,7 @@ mod tests {
         assert!(apply_logged(dir.path(), &mut |_| {}).unwrap());
         let source = fs::read_to_string(dir.path().join(NAMES[0])).unwrap();
         assert_eq!(source, format!("{}{SOURCE}", payload()));
-        assert!(source.contains("installDubCaptionPolicy"));
+        assert!(!source.contains("installDubCaptionPolicy"));
         let manifest: Value =
             serde_json::from_slice(&fs::read(dir.path().join(NAMES[1])).unwrap()).unwrap();
         assert_eq!(manifest["content_scripts"][0]["js"], json!(["katamari.js"]));
