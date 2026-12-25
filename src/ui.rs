@@ -1,3 +1,4 @@
+use crate::Action;
 use gpui::{
     App, Application, Bounds, ClickEvent, Context, PathPromptOptions, SharedString, Window,
     WindowBounds, WindowOptions, div, prelude::*, px, rgb, size,
@@ -45,7 +46,7 @@ impl Patcher {
         .detach();
     }
 
-    fn execute(&mut self, restore: bool, cx: &mut Context<Self>) {
+    fn execute(&mut self, action: Action, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
@@ -59,7 +60,7 @@ impl Patcher {
 
         let work = cx.background_executor().spawn(async move {
             let mut report = Vec::new();
-            if let Err(error) = crate::operate(&path, restore, &mut |line| report.push(line)) {
+            if let Err(error) = crate::operate(&path, action, &mut |line| report.push(line)) {
                 report.push(format!("[ERRO] {error}"));
             }
             report
@@ -121,37 +122,42 @@ impl Render for Patcher {
             self.report.clone()
         };
         let actions = div().flex().flex_wrap().gap_3().items_center();
-        let actions =
-            if self.confirm_restore {
-                actions
-                    .child("Restaurar um backup antigo compatível?")
-                    .child(
-                        button("confirm-restore", "Restaurar", true, ready)
-                            .on_click(cx.listener(|this, _, _, cx| this.execute(true, cx))),
-                    )
-                    .child(button("cancel-restore", "Cancelar", false, ready).on_click(
-                        cx.listener(|this, _, _, cx| {
+        let actions = if self.confirm_restore {
+            actions
+                .child("Restaurar um backup antigo compatível?")
+                .child(
+                    button("confirm-restore", "Restaurar", true, ready)
+                        .on_click(cx.listener(|this, _, _, cx| this.execute(Action::Restore, cx))),
+                )
+                .child(
+                    button("cancel-restore", "Cancelar", false, ready).on_click(cx.listener(
+                        |this, _, _, cx| {
                             this.confirm_restore = false;
                             cx.notify();
+                        },
+                    )),
+                )
+        } else {
+            actions
+                .child(
+                    button("apply", "Aplicar patch", true, ready)
+                        .on_click(cx.listener(|this, _, _, cx| this.execute(Action::Apply, cx))),
+                )
+                .child(
+                    button("news", "Restaurar Notícias", false, ready)
+                        .on_click(cx.listener(|this, _, _, cx| this.execute(Action::News, cx))),
+                )
+                .child(
+                    button("restore", "Restaurar backup antigo", false, ready).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            if this.folder.is_some() && !this.busy {
+                                this.confirm_restore = true;
+                                cx.notify();
+                            }
                         }),
-                    ))
-            } else {
-                actions
-                    .child(
-                        button("apply", "Aplicar patch", true, ready)
-                            .on_click(cx.listener(|this, _, _, cx| this.execute(false, cx))),
-                    )
-                    .child(
-                        button("restore", "Restaurar backup antigo", false, ready).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                if this.folder.is_some() && !this.busy {
-                                    this.confirm_restore = true;
-                                    cx.notify();
-                                }
-                            }),
-                        ),
-                    )
-            };
+                    ),
+                )
+        };
 
         div().id("patcher").size_full().overflow_y_scroll().bg(rgb(0x141820))
             .text_color(rgb(0xe7ecf4)).p_6().flex().flex_col().gap_5()

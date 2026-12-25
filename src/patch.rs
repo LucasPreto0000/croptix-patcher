@@ -228,6 +228,56 @@ fn base_source(main: &str, prefix: &str) -> Result<String, String> {
     }
     Ok(main.into())
 }
+const NEWS_SELECTOR: &str =
+    "html.croptix div[data-id]:has(.container--cq5XE.container--is-contained--MuvQK)";
+const NEWS_MARKER: &str = "/* CrOptix Patcher: Crunchyroll Noticias */";
+
+pub fn restore_news(folder: &Path, log: &mut dyn FnMut(String)) -> Result<(), String> {
+    let root = root(folder)?;
+    let _lock = Lock::acquire(&root)?;
+    let dir = root.join("css");
+    let path = dir.join("croptix.css");
+    if !path.is_file() {
+        return Err("A extensão não contém css/croptix.css.".into());
+    }
+    not_redirected(&dir)?;
+    not_redirected(&path)?;
+    let before = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    if before.contains(NEWS_MARKER) && !before.contains(NEWS_SELECTOR) {
+        log("[JÁ APLICADO] Crunchyroll Notícias.".into());
+        return Ok(());
+    }
+    let incompatible = "Regra de Notícias não reconhecida em css/croptix.css. Nada foi alterado.";
+    let (head, tail) = before.split_once(NEWS_SELECTOR).ok_or(incompatible)?;
+    let (body, rest) = tail
+        .trim_start()
+        .strip_prefix('{')
+        .and_then(|s| s.split_once('}'))
+        .ok_or(incompatible)?;
+    if body.trim() != "display: none !important;"
+        || rest.contains(NEWS_SELECTOR)
+        || !head
+            .rsplit('\n')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .is_empty()
+    {
+        return Err(incompatible.into());
+    }
+    let mut temp = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
+    write!(temp, "{head}{NEWS_MARKER}{rest}").map_err(|e| e.to_string())?;
+    temp.as_file().sync_all().map_err(|e| e.to_string())?;
+    not_redirected(&dir)?;
+    not_redirected(&path)?;
+    if read(&path)? != before.as_bytes() {
+        return Err("css/croptix.css foi alterado por outro programa.".into());
+    }
+    temp.persist(&path).map_err(|e| e.to_string())?;
+    log("[ALTERADO] css/croptix.css — removida a regra que ocultava Crunchyroll Notícias.".into());
+    Ok(())
+}
+
 pub fn apply_logged(folder: &Path, log: &mut dyn FnMut(String)) -> Result<bool, String> {
     log(format!("[PASTA] {}", folder.display()));
     let root = root(folder)?;
@@ -415,6 +465,48 @@ mod tests {
         fs::write(dir.path().join(NAMES[0]), SOURCE).unwrap();
         fs::write(dir.path().join(NAMES[1]), MANIFEST).unwrap();
         dir
+    }
+
+    #[test]
+    fn news_only_changes_the_known_rule_once() {
+        let dir = fixture();
+        let css = dir.path().join("css");
+        fs::create_dir(&css).unwrap();
+        let path = css.join("croptix.css");
+        let input = format!(
+            "a {{}}\r\n{NEWS_SELECTOR} {{\r\n    display: none !important;\r\n}}\r\nb {{}}"
+        );
+        fs::write(&path, input).unwrap();
+        for _ in 0..2 {
+            restore_news(dir.path(), &mut |_| {}).unwrap();
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                format!("a {{}}\r\n{NEWS_MARKER}\r\nb {{}}")
+            );
+            assert_eq!(fs::read_dir(&css).unwrap().count(), 1);
+        }
+        assert_eq!(
+            fs::read_to_string(dir.path().join(NAMES[0])).unwrap(),
+            SOURCE
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join(NAMES[1])).unwrap(),
+            MANIFEST
+        );
+    }
+
+    #[test]
+    fn news_rejects_changed_or_duplicate_rules() {
+        let dir = fixture();
+        let css = dir.path().join("css");
+        fs::create_dir(&css).unwrap();
+        let path = css.join("croptix.css");
+        let rule = format!("{NEWS_SELECTOR} {{ display: none !important; }}");
+        for input in [rule.replace("none", "flex"), format!("{rule}\n{rule}")] {
+            fs::write(&path, &input).unwrap();
+            assert!(restore_news(dir.path(), &mut |_| {}).is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), input);
+        }
     }
 
     #[test]
