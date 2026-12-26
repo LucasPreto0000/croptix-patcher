@@ -231,6 +231,10 @@ fn base_source(main: &str, prefix: &str) -> Result<String, String> {
 const NEWS_SELECTOR: &str =
     "html.croptix div[data-id]:has(.container--cq5XE.container--is-contained--MuvQK)";
 const NEWS_MARKER: &str = "/* CrOptix Patcher: Crunchyroll Noticias */";
+// The news panel has a "View all" link to the localized news index.
+// Keep hiding other collections, including promos linking to a single article.
+const NEWS_EXCEPTION: &str =
+    r#":not(:has(a[href$="/news"], a[href$="/news/"], a[href*="/news?"], [class*="erc-news-"]))"#;
 
 pub fn restore_news(folder: &Path, log: &mut dyn FnMut(String)) -> Result<(), String> {
     let root = root(folder)?;
@@ -243,30 +247,51 @@ pub fn restore_news(folder: &Path, log: &mut dyn FnMut(String)) -> Result<(), St
     not_redirected(&dir)?;
     not_redirected(&path)?;
     let before = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    if before.contains(NEWS_MARKER) && !before.contains(NEWS_SELECTOR) {
-        log("[JÁ APLICADO] Crunchyroll Notícias.".into());
-        return Ok(());
-    }
     let incompatible = "Regra de Notícias não reconhecida em css/croptix.css. Nada foi alterado.";
-    let (head, tail) = before.split_once(NEWS_SELECTOR).ok_or(incompatible)?;
-    let (body, rest) = tail
-        .trim_start()
-        .strip_prefix('{')
-        .and_then(|s| s.split_once('}'))
-        .ok_or(incompatible)?;
-    if body.trim() != "display: none !important;"
-        || rest.contains(NEWS_SELECTOR)
-        || !head
-            .rsplit('\n')
-            .next()
-            .unwrap_or_default()
-            .trim()
-            .is_empty()
+    let selector = format!("{NEWS_SELECTOR}{NEWS_EXCEPTION}");
+    let (head, rest) = if let Some((head, rest)) = before.split_once(NEWS_MARKER) {
+        if before.contains(NEWS_SELECTOR) || rest.contains(NEWS_MARKER) {
+            return Err(incompatible.into());
+        }
+        (head, rest)
+    } else {
+        let (head, tail) = before.split_once(NEWS_SELECTOR).ok_or(incompatible)?;
+        let (body, rest) = tail
+            .strip_prefix(NEWS_EXCEPTION)
+            .unwrap_or(tail)
+            .trim_start()
+            .strip_prefix('{')
+            .and_then(|s| s.split_once('}'))
+            .ok_or(incompatible)?;
+        if body.trim() != "display: none !important;" || rest.contains(NEWS_SELECTOR) {
+            return Err(incompatible.into());
+        }
+        if tail.starts_with(NEWS_EXCEPTION) {
+            log("[JÁ APLICADO] Somente Crunchyroll Notícias.".into());
+            return Ok(());
+        }
+        (head, rest)
+    };
+    if !head
+        .rsplit('\n')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .is_empty()
     {
         return Err(incompatible.into());
     }
+    let nl = if before.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
     let mut temp = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
-    write!(temp, "{head}{NEWS_MARKER}{rest}").map_err(|e| e.to_string())?;
+    write!(
+        temp,
+        "{head}{selector} {{{nl}    display: none !important;{nl}}}{rest}"
+    )
+    .map_err(|e| e.to_string())?;
     temp.as_file().sync_all().map_err(|e| e.to_string())?;
     not_redirected(&dir)?;
     not_redirected(&path)?;
@@ -274,7 +299,7 @@ pub fn restore_news(folder: &Path, log: &mut dyn FnMut(String)) -> Result<(), St
         return Err("css/croptix.css foi alterado por outro programa.".into());
     }
     temp.persist(&path).map_err(|e| e.to_string())?;
-    log("[ALTERADO] css/croptix.css — removida a regra que ocultava Crunchyroll Notícias.".into());
+    log("[ALTERADO] css/croptix.css — somente Crunchyroll Notícias liberado.".into());
     Ok(())
 }
 
@@ -481,7 +506,9 @@ mod tests {
             restore_news(dir.path(), &mut |_| {}).unwrap();
             assert_eq!(
                 fs::read_to_string(&path).unwrap(),
-                format!("a {{}}\r\n{NEWS_MARKER}\r\nb {{}}")
+                format!(
+                    "a {{}}\r\n{NEWS_SELECTOR}{NEWS_EXCEPTION} {{\r\n    display: none !important;\r\n}}\r\nb {{}}"
+                )
             );
             assert_eq!(fs::read_dir(&css).unwrap().count(), 1);
         }
@@ -493,6 +520,22 @@ mod tests {
             fs::read_to_string(dir.path().join(NAMES[1])).unwrap(),
             MANIFEST
         );
+    }
+
+    #[test]
+    fn news_migrates_legacy_marker_without_unhiding_other_sections() {
+        let dir = fixture();
+        let css = dir.path().join("css");
+        fs::create_dir(&css).unwrap();
+        let path = css.join("croptix.css");
+        fs::write(&path, format!("/* Utilities */\n{NEWS_MARKER}\n")).unwrap();
+        restore_news(dir.path(), &mut |_| {}).unwrap();
+        let result = fs::read_to_string(&path).unwrap();
+        assert!(result.contains(&format!("{NEWS_SELECTOR}:not(:has(")));
+        assert!(result.contains("display: none !important;"));
+        assert!(!result.contains(NEWS_MARKER));
+        restore_news(dir.path(), &mut |_| {}).unwrap();
+        assert_eq!(fs::read_to_string(path).unwrap(), result);
     }
 
     #[test]
