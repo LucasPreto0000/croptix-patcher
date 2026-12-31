@@ -11,6 +11,8 @@ struct Patcher {
     report: Vec<String>,
     busy: bool,
     confirm_restore: bool,
+    news: bool,
+    ranking: bool,
 }
 
 impl Patcher {
@@ -108,9 +110,45 @@ fn button(
     }
 }
 
+fn checkbox(
+    id: &'static str,
+    label: &'static str,
+    checked: bool,
+    enabled: bool,
+) -> gpui::Stateful<gpui::Div> {
+    let row = div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_2()
+        .py_1()
+        .text_sm()
+        .text_color(rgb(if enabled { 0xe5e9ef } else { 0x929aa9 }))
+        .child(
+            div()
+                .size(px(19.))
+                .rounded_sm()
+                .border_1()
+                .border_color(rgb(if checked { 0xf48255 } else { 0x788599 }))
+                .bg(rgb(if checked { 0xf48255 } else { 0x141820 }))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(rgb(0x141820))
+                .child(if checked { "✓" } else { "" }),
+        )
+        .child(label);
+    if enabled {
+        row.cursor_pointer().hover(|s| s.text_color(rgb(0xffab86)))
+    } else {
+        row
+    }
+}
+
 impl Render for Patcher {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ready = self.folder.is_some() && !self.busy;
+        let selectable = !self.busy && !self.confirm_restore;
         let path = self
             .folder
             .as_ref()
@@ -140,12 +178,17 @@ impl Render for Patcher {
         } else {
             actions
                 .child(
-                    button("apply", "Aplicar patch", true, ready)
-                        .on_click(cx.listener(|this, _, _, cx| this.execute(Action::Apply, cx))),
-                )
-                .child(
-                    button("news", "Restaurar Notícias", false, ready)
-                        .on_click(cx.listener(|this, _, _, cx| this.execute(Action::News, cx))),
+                    button("apply", "Aplicar patch", true, ready).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.execute(
+                                Action::Apply {
+                                    news: this.news,
+                                    ranking: this.ranking,
+                                },
+                                cx,
+                            )
+                        },
+                    )),
                 )
                 .child(
                     button("restore", "Restaurar backup antigo", false, ready).on_click(
@@ -167,6 +210,22 @@ impl Render for Patcher {
                 .child(div().text_sm().text_color(rgb(0xb7c2d3)).child(path))
                 .child(div().child(button("browse", "Escolher pasta", false, !self.busy)
                     .on_click(cx.listener(Self::browse)))))
+            .child(div().flex().flex_wrap().items_center().gap_5()
+                .child(div().text_sm().text_color(rgb(0xb7c2d3)).child("Opcionais"))
+                .child(checkbox("news", "Restaurar Notícias", self.news, selectable)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if !this.busy && !this.confirm_restore {
+                            this.news = !this.news;
+                            cx.notify();
+                        }
+                    })))
+                .child(checkbox("ranking", "Restaurar ranking da Crunchyroll", self.ranking, selectable)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if !this.busy && !this.confirm_restore {
+                            this.ranking = !this.ranking;
+                            cx.notify();
+                        }
+                    }))))
             .child(actions)
             .child(div().text_sm().text_color(rgb(0xb7c2d3)).child(
                 "Inclui PiP, próximo episódio, ajustes de avanço e sincronização de legendas após vídeos promocionais. A aplicação não cria backups."
@@ -184,7 +243,7 @@ impl Render for Patcher {
 
 pub fn run() -> ExitCode {
     Application::new().run(|cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(760.0), px(560.0)), cx);
+        let bounds = Bounds::centered(None, size(px(760.0), px(620.0)), cx);
         let result = cx.open_window(
             WindowOptions {
                 titlebar: Some(gpui::TitlebarOptions {

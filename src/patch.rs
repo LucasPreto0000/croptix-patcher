@@ -228,6 +228,61 @@ fn base_source(main: &str, prefix: &str) -> Result<String, String> {
     }
     Ok(main.into())
 }
+// Validate both sides of the minified bundle edit, ignoring line endings and BOM.
+fn ranking_hash(source: &str) -> String {
+    hash(
+        source
+            .trim_start_matches('\u{feff}')
+            .trim()
+            .replace("\r\n", "\n")
+            .as_bytes(),
+    )
+}
+
+fn remove_ranking(source: &str) -> Option<String> {
+    let (start, rest) = source.split_once(",r={ids:")?;
+    let (_, rules) = rest.split_once(",E=[")?;
+    let (home, browse) = rules.split_once(r#",{hint:"/content/v2/discover/browse""#)?;
+    let (_, end) = browse.split_once("],O=")?;
+    Some(format!("{start},E=[{home}],O={end}"))
+}
+
+pub fn restore_ranking(folder: &Path, log: &mut dyn FnMut(String)) -> Result<(), String> {
+    const ORIGINAL: &str = "06dc9a1713f142cc556facd3ba84b5cc46ccdb118e60c43290344207b2eaa03d";
+    const RESTORED: &str = "eb36c951bb98710ae3d7b592818301795e1f5d194c1f1964b817def838c39fd7";
+    let root = root(folder)?;
+    let _lock = Lock::acquire(&root)?;
+    let path = root.join("crunchyroll.js");
+    if !path.is_file() {
+        return Err("A pasta selecionada não contém crunchyroll.js.".into());
+    }
+    not_redirected(&path)?;
+    let before = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let incompatible = "Versão de crunchyroll.js não reconhecida. Nada foi alterado.";
+    match ranking_hash(&before).as_str() {
+        RESTORED => {
+            log("[JÁ APLICADO] Ranking original da Crunchyroll.".into());
+            return Ok(());
+        }
+        ORIGINAL => (),
+        _ => return Err(incompatible.into()),
+    }
+    let after = remove_ranking(&before)
+        .filter(|s| ranking_hash(s) == RESTORED)
+        .ok_or(incompatible)?;
+    let mut temp = tempfile::NamedTempFile::new_in(&root).map_err(|e| e.to_string())?;
+    temp.write_all(after.as_bytes())
+        .map_err(|e| e.to_string())?;
+    temp.as_file().sync_all().map_err(|e| e.to_string())?;
+    not_redirected(&path)?;
+    if read(&path)? != before.as_bytes() {
+        return Err("crunchyroll.js foi alterado por outro programa.".into());
+    }
+    temp.persist(&path).map_err(|e| e.to_string())?;
+    log("[ALTERADO] crunchyroll.js — ranking da Crunchyroll restaurado e consultas ao AniList removidas.".into());
+    Ok(())
+}
+
 const NEWS_SELECTOR: &str =
     "html.croptix div[data-id]:has(.container--cq5XE.container--is-contained--MuvQK)";
 const NEWS_MARKER: &str = "/* CrOptix Patcher: Crunchyroll Noticias */";
@@ -490,6 +545,28 @@ mod tests {
         fs::write(dir.path().join(NAMES[0]), SOURCE).unwrap();
         fs::write(dir.path().join(NAMES[1]), MANIFEST).unwrap();
         dir
+    }
+
+    #[test]
+    fn ranking_keeps_home_and_request_handlers() {
+        let sample = r#"let h=window.fetch,r={ids:[]},A="AniList",E=[{hint:"/f/v1/home"},{hint:"/content/v2/discover/browse",prepare:T}],O=handlers;"#;
+        let patched = remove_ranking(sample).unwrap();
+        assert_eq!(
+            patched,
+            r#"let h=window.fetch,E=[{hint:"/f/v1/home"}],O=handlers;"#
+        );
+        assert!(remove_ranking(&patched).is_none());
+        assert_eq!(ranking_hash("\u{feff}x\r\ny\r\n"), ranking_hash("x\ny"));
+    }
+
+    #[test]
+    fn ranking_rejects_missing_or_modified_script() {
+        let dir = fixture();
+        let path = dir.path().join("crunchyroll.js");
+        assert!(restore_ranking(dir.path(), &mut |_| {}).is_err());
+        fs::write(&path, "custom").unwrap();
+        assert!(restore_ranking(dir.path(), &mut |_| {}).is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), "custom");
     }
 
     #[test]

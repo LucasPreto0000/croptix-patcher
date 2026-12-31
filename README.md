@@ -5,10 +5,15 @@ Aplicativo Windows x64 em Rust com interface [GPUI](https://gpui.rs/) para aplic
 ## Uso
 
 1. Abra `CrOptix Patcher.exe` e escolha a pasta que contém `katamari.js` e `manifest.json`.
-2. Clique em **Aplicar patch** e confira o relatório.
+2. Marque os opcionais desejados, clique em **Aplicar patch** e confira o relatório.
 3. Recarregue a extensão e atualize a página da Crunchyroll.
 
-Para recuperar a seção **Crunchyroll Notícias** na página inicial, selecione a pasta e clique em **Restaurar Notícias** (ou use `--news <pasta>`). Essa ação é independente de **Aplicar patch** e altera apenas `css/croptix.css`. Recarregue a extensão e a página.
+As duas opções começam desmarcadas. Desmarcar uma opção não desfaz uma alteração anterior. Cada ajuste é aplicado separadamente após o patch principal.
+
+- **Restaurar Notícias** libera a seção Crunchyroll Notícias em `css/croptix.css`.
+- **Restaurar ranking da Crunchyroll** remove as consultas ao AniList e a substituição de Populares em `crunchyroll.js`, preservando Continue Assistindo.
+
+Para aplicar apenas um opcional pelo terminal, use `--news <pasta>` ou `--ranking <pasta>`.
 
 O patch inclui PiP com legendas em navegadores compatíveis, botão de próximo episódio, avanço por teclado sem espera e ajustes de foco e controles. Ao reaplicar o patch em uma extensão que recebeu a versão anterior, o [CC] volta a seguir a seleção do player.
 
